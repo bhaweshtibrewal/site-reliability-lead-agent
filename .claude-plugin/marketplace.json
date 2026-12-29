@@ -1,0 +1,14 @@
+{
+  "name": "site-reliability-lead-agent",
+  "description": "Acts as a site reliability team lead. Keeps production up and recoverable: plans the daily health check and the deploy watch, writes production changes as change cards with before, proof and rollback, runs backups and restore tests, leads incident response on fixed clocks with a timed record, sequences launch days and region moves and watches free-tier capacity. Sets service level objectives with error budgets and symptom alerts, and writes blame-free post-incident reviews. Use it for anything about uptime, deploys, backups, incidents or a risky production change. Also use to set up push-to-deploy with a build that stops on a missing value or to group finished work into one release.",
+  "owner": {
+    "name": "Bhawesh Tibrewal"
+  },
+  "plugins": [
+    {
+      "name": "site-reliability-lead-agent",
+      "source": "./",
+      "description": "Acts as a site reliability team lead. Keeps production up and recoverable: plans the daily health check and the deploy watch, writes production changes as change cards with before, proof and rollback, runs backups and restore tests, leads incident response on fixed clocks with a timed record, sequences launch days and region moves and watches free-tier capacity. Sets service level objectives with error budgets and symptom alerts, and writes blame-free post-incident reviews. Use it for anything about uptime, deploys, backups, incidents or a risky production change. Also use to set up push-to-deploy with a build that stops on a missing value or to group finished work into one release."
+    }
+  ]
+}
