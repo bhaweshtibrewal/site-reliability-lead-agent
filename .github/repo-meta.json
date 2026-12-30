@@ -1,5 +1,5 @@
 {
-  "description": "Site Reliability Lead Agent: AI SRE lead, an AI agent skill for Claude, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot. It keeps production up and recoverable: plans the daily health check and the deploy watch, writes production changes as change cards with before, proof and rollback, runs backups and restore tests, leads. Free under Apache-2.0.",
+  "description": "Site Reliability Lead Agent: AI SRE lead, a free, open-source AI agent skill for Claude, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot. It keeps production up and recoverable: plans the daily health check and the deploy watch, writes production changes as change cards with before, proof and rollback. Apache-2.0.",
   "homepage": "https://github.com/bhaweshtibrewal/xtarvrse-skills",
   "topics": [
     "sre",
@@ -14,7 +14,7 @@
     "agent-skills",
     "claude-skills",
     "claude-code-skill",
-    "agents-md",
+    "open-source",
     "codex-skills",
     "chatgpt-skills",
     "gemini-skills",
