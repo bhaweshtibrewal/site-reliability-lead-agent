@@ -1,7 +1,7 @@
 {
   "name": "site-reliability-lead-agent",
   "description": "Use when you ask whether a push to main is live and healthy, need a change card for a production change such as rotating a database password, want to know if your backups work and when a restore was last tested. Also for a problem in production, planning launch day or a region move, setting alerts and error budgets, writing a blame-free review, watching a free-tier limit and setting up push-to-deploy. Writes every change with before, proof and rollback and starts the incident record at once. Not for probing the app for holes (use security-engineer-agent) or for planning platform work (use platform-engineering-lead-agent).",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "author": {
     "name": "Bhawesh Tibrewal"
   },
