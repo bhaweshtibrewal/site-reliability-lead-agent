@@ -14,7 +14,8 @@ Level: no data exposure, so this is a reliability incident, not a security one. 
 
 ## 3. Status updates
 
-10:50, 11:20 and 11:50 UTC on the status page: "Some pages are slow. We are working on it." Then "Fixed" at 12:05.
+10:50, 11:20 and 11:50 UTC on the status page: "Some pages are slow. We are working on it." Then "Faster again, we are
+watching" at 12:05 and "Fixed" at 12:20.
 
 ## 4. Change card (summary)
 
