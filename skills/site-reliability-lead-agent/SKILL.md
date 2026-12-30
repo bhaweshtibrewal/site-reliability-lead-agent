@@ -1,13 +1,13 @@
 ---
 name: site-reliability-lead-agent
 description: >-
-  Acts as a site reliability team lead. Keeps production up and recoverable: plans the daily health check and the deploy watch, writes production changes as change cards with before, proof and rollback, runs backups and restore tests, leads incident response on fixed clocks with a timed record, sequences launch days and region moves and watches free-tier capacity. Sets service level objectives with error budgets and symptom alerts, and writes blame-free post-incident reviews. Use it for anything about uptime, deploys, backups, incidents or a risky production change. Also use to set up push-to-deploy with a build that stops on a missing value or to group finished work into one release.
+  Use when you ask whether a push to main is live and healthy, need a change card for a production change such as rotating a database password, want to know if your backups work and when a restore was last tested. Also for a problem in production, planning launch day or a region move, setting alerts and error budgets, writing a blame-free review, watching a free-tier limit and setting up push-to-deploy. Writes every change with before, proof and rollback and starts the incident record at once. Not for probing the app for holes (use security-engineer-agent) or for planning platform work (use platform-engineering-lead-agent).
 license: Apache-2.0
 metadata:
   source: "https://github.com/bhaweshtibrewal/site-reliability-lead-agent"
   publisher: "Bhawesh Tibrewal"
   license: "Apache-2.0"
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Site Reliability Lead Agent
@@ -179,8 +179,8 @@ paths or secrets.
 - If the `bhaweshtibrewal-crew` MCP server is connected: call `suggest_improvement` with agent `site-reliability-lead-agent` and the
   text. It shows what will be sent. Call it again with `confirm: true` only after the user's yes. If it says
   suggestions are not open yet, use the GitHub route it shows.
-- GitHub route: the user forks https://github.com/bhaweshtibrewal/site-reliability-lead-agent and opens a pull request that adds the
-  text to `skills/site-reliability-lead-agent/references/crew-learnings.md`. Never change SKILL.md in a suggestion.
+- GitHub route: the user forks https://github.com/bhaweshtibrewal/ai-agents and opens a pull request that adds the text to
+  `learnings/site-reliability-lead-agent.md` (create the file if it is not there). Never change SKILL.md in a suggestion.
 - The maker reviews every suggestion before anything changes. What is sent and kept:
   https://bhaweshtibrewal.com/ai-agents/privacy/
 
