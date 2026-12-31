@@ -2,6 +2,12 @@
 
 All notable changes to Site reliability lead are listed here. Versions follow semantic versioning.
 
+## v0.5.2
+
+- The page has a new title: "Site Reliability Lead: know you can recover before you have to". What it runs in stands in the first line under it.
+- New part "Make this agent better": how to report a wrong answer or change the text in the browser, without a terminal.
+- `tools/check_repo.py` is the crew's current copy.
+
 ## v0.5.1
 
 - Fixed: `backup_check.py --restore` could run commands that stood in the backup file. Only a psql command at the start of a line was seen. In the middle of a line it started programs or went to another of your databases, and `COPY ... FROM PROGRAM` was not seen at all. If you ran `--restore` with v0.5.0 on a file you did not make yourself, look at what the file holds.
