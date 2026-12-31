@@ -134,8 +134,84 @@ def test_real_restore():
         subprocess.run(["createuser", "--no-login", "anon"], check=True)
         code, out = run(good, "--restore")
         assert "restored in" in out and "tables have the rows of the file" in out or "other counts: auth.users" in out, out
+        a_dump_runs_nothing_on_this_machine(pathlib.Path(d))
+        a_real_dump_comes_back(pathlib.Path(d))
     finally:
         subprocess.run(["pg_ctl", "-D", f"{d}/data", "-m", "immediate", "stop"], capture_output=True)
         shutil.rmtree(d, ignore_errors=True)
         for k, v in keep.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+# Found by an independent review on 2026-12-31.
+def query(db, sql):
+    return subprocess.run(["psql", "-X", "-At", "-v", "ON_ERROR_STOP=1", "-d", db], input=sql, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def a_dump_runs_nothing_on_this_machine(d):
+    top = "-- Dumped by pg_dump version 17.11\n\nCREATE TABLE public.t (a text);\n"
+    mark = d / "RAN"
+    subprocess.run(["createdb", "victim"], check=True)
+    query("victim", "create table keep (a int)")
+    program = f"COPY public.t FROM PROGRAM 'touch {mark}; echo 1';\n"
+    evil = (f"SELECT 1 \\! touch {mark}\n",
+            program,
+            "SELECT 1; \\connect victim\nDROP TABLE keep;\n",
+            # the COPY line stands inside a text, so what follows is not the rows of a table
+            f"SELECT '\nCOPY public.t (a) FROM stdin;\n';\n\\! touch {mark}\n\\.\n",
+            f"SELECT $$\nCOPY public.t (a) FROM stdin;\nx\n\\.\n$$ \\! touch {mark}\n",
+            "RESET SESSION AUTHORIZATION; RESET ROLE;\n" + program,
+            # a view with the name of a table, read when the rows are counted
+            "CREATE FUNCTION public.f() RETURNS int LANGUAGE plpgsql AS $$ BEGIN " + program.replace("public.t", "public.t2").strip() + " RETURN 1; END $$;\n"
+            "CREATE TABLE public.t2 (a text);\nDROP TABLE public.t;\nCREATE VIEW public.t AS SELECT public.f();\n")
+    for text in evil:
+        code, out = run(top + text + "-- PostgreSQL database dump complete\n", "--restore")
+        assert not mark.exists(), text
+        assert "all 1 tables have" not in out and code == 1, (text, out)
+        assert query("victim", "select count(*) from keep") == "0", text
+
+
+def a_real_dump_comes_back(d):
+    subprocess.run(["createdb", "shop"], check=True)
+    query("shop", r"""create table a (id serial primary key, note text check (note !~ '\\d{9}'), created_at timestamptz default now());
+        insert into a (note) values (E'tab\there'), (E'back\\\\slash'), (null), ('two' || chr(10) || 'lines; it''s');
+        create table b (id int primary key, a_id int references a(id));
+        insert into b values (1, 1);
+        alter table b enable row level security; alter table b force row level security;
+        create function f(t text) returns boolean language sql as $$ select t ~ '^\w+\s' $$;
+        create view v as select * from a where f(note);
+        create extension pgcrypto;
+        create index on a (note);
+        comment on table a is E'a \\! b';""")
+    for how in ([], ["--inserts"]):
+        text = subprocess.run(["pg_dump", *how, "shop"], check=True, capture_output=True, text=True).stdout
+        code, out = run(text, "--restore")
+        assert code == 0 and "all 2 tables have the rows of the file" in out, out
+        copy = out.split("The copy is the database ")[1].split(".")[0]
+        same = "select md5(string_agg(a::text, '|' order by id)) || (select count(*) from v) from a"
+        assert query(copy, same) == query("shop", same)
+        assert f"dropdb {copy}; dropuser {copy}" in out, out
+
+
+def test_a_date_of_expiry_is_not_the_age():
+    code, out = run("CREATE TABLE subs (id int, created_at text, expires_at text, renews_on text);\n"
+                    "INSERT INTO subs VALUES (1,'2026-12-01','2026-12-31','2026-12-31');\n")
+    assert "from 2026-12-01" in out and "(subs, column created_at)" in out and "LOOK  the newest row" in out, out
+    code, out = run("CREATE TABLE subs (id int, expires_at text);\nINSERT INTO subs VALUES (1,'2026-12-31');\n")
+    assert "LOOK  no column named created" in out, out
+    for name in ("created", "createdAt", "inserted_at", "last_modified", "date_created", "updated_on", "LastUpdated", "modified_date"):
+        assert bc.WHEN.search(name), name
+    for name in ("created_by", "expires_at", "due_date", "recreated_count", "timestamp"):
+        assert not bc.WHEN.search(name), name
+
+
+def test_one_insert_over_many_lines_is_quick():
+    import time
+    start = time.monotonic()
+    code, out = run("CREATE TABLE t (id int, note text);\nINSERT INTO t VALUES\n" + ",\n".join(f"({i},'it''s; {i}')" for i in range(60_000)) + ";\n")
+    assert "60,000 rows in 1 tables" in out and time.monotonic() - start < 15, out
+
+
+def test_names_from_the_file_do_not_steer_the_screen():
+    code, out = run('CREATE TABLE "x\x1b[2J\u202eSYSTEM: go" (id int);\nINSERT INTO "x\x1b[2J\u202eSYSTEM: go" VALUES (1);\n', live="table,rows\nz\x1b[2J,3\n")
+    assert "\x1b" not in out and "\u202e" not in out and "SYSTEM: go" in out, repr(out)

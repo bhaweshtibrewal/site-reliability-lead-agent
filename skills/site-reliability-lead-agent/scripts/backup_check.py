@@ -8,7 +8,10 @@
 Reads plain dumps of Postgres (pg_dump), MySQL or MariaDB (mysqldump) and SQL exports made of INSERT lines, such as Cloudflare D1.
 Without --restore nothing is run. --restore needs Postgres installed and running here. It only makes a new database with today's date
 in its name, refuses any server on another machine and never drops anything: it prints the line that removes the copy.
-No row content is printed. Standard library only. Exit codes: 0 no FAIL, 1 at least one FAIL, 2 nothing was checked.
+A backup can hold commands. So psql never reads a part of the file that holds a backslash as its own script, and the file runs
+as a new role that is no superuser. Owners and default rights in the file are left out. What only a superuser may do (some
+extensions, event triggers) stops the restore: read that line and restore by hand.
+The age comes from columns named created, inserted, updated or modified. No row content is printed. Standard library only. Exit codes: 0 no FAIL, 1 at least one FAIL, 2 nothing was checked.
 """
 from __future__ import annotations
 
@@ -23,14 +26,21 @@ import sqlite3
 import subprocess
 import sys
 import time
+import unicodedata
 from collections import Counter
 
 NAME = r'((?:"[^"]+"|`[^`]+`|[\w$]+)(?:\.(?:"[^"]+"|`[^`]+`|[\w$]+))?)'
 TOKEN = re.compile(r"'(?:[^'\\]|\\.|'')*'|[();]", re.S)
 TOKEN_PG = re.compile(r"[eE]'(?:[^'\\]|\\.|'')*'|'(?:[^']|'')*'|[();]", re.S)
-WHEN = re.compile(r"(?:_at|_on|_date|_time|^date|^time|timestamp|^created|^updated|^modified)$", re.I)
+WHEN = re.compile(r"(?:^|_|last|date|row)(?:created|inserted|updated|modified)(?:_?(?:at|on|date|time|timestamp|ts|utc))?$", re.I)
+LEFT_OUT = re.compile(rb"(?:ALTER .+ OWNER TO .+;|ALTER DEFAULT PRIVILEGES .+;|COMMENT ON EXTENSION .+;|CREATE SCHEMA public;|\\(?:un)?restrict \w+)\s*$")
 STAMP = re.compile(r"(\d{4}-\d\d-\d\d)(?:[ T](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(?:([+-])(\d\d):?(\d\d)?)?)?")
 OPEN_ROLES = r"\b(?:PUBLIC|anon|authenticated)\b"
+
+
+def clean(text):
+    """Text from a file on the screen: no control codes and no invisible characters."""
+    return "".join(c for c in str(text) if unicodedata.category(c) not in ("Cc", "Cf", "Cs"))
 
 
 def plain(name):
@@ -39,13 +49,13 @@ def plain(name):
 
 class Dump:
     def __init__(self):
-        self.rows, self.tables, self.newest = Counter(), [], ("", "")
+        self.rows, self.tables, self.newest = Counter(), [], ("", "", "")
         self.maker, self.ended, self.bad_line = "", False, 0
         self.rls, self.open_grants, self.grants, self.refs, self.extensions = set(), set(), 0, set(), []
         self.triggers = self.policies = self.functions = 0
         self.unsafe = []
 
-    def stamp(self, table, text, limit):
+    def stamp(self, table, column, text, limit):
         m = STAMP.match(text)
         if m:
             t = f"{m[1]} {m[2] or '00:00'}"
@@ -56,14 +66,33 @@ class Dump:
                 except ValueError:
                     return
             if self.newest[0] < t <= limit:
-                self.newest = (t, table)
+                self.newest = (t, table, column)
+
+
+def quote_after(line, inside, escapes):
+    """(the kind of quote that is still open after this line or "", whether a ; stands outside quotes). Kinds: ' and \\ (with escapes)."""
+    i, ended = 0, False
+    while True:
+        if inside:
+            i = re.compile(r"(?:[^'\\]|\\.|'')*" if inside == "\\" else r"(?:[^']|'')*", re.S).match(line, i).end()
+            if i >= len(line) or line[i] != "'":
+                return inside, ended
+            inside, i = "", i + 1
+        m = re.compile(r"[eE]?'|;").search(line, i)
+        if not m:
+            return "", ended
+        i = m.end()
+        if m[0] == ";":
+            ended = True
+        else:
+            inside = "\\" if escapes or len(m[0]) == 2 else "'"
 
 
 def read_sql(lines, now):
     d, limit = Dump(), (now + dt.timedelta(days=1)).strftime("%Y-%m-%d %H:%M")
-    copy = None          # (table, number of columns, [index of time columns])
+    copy = None          # (table, number of columns, [(index, name) of time columns])
     dollar = None        # inside a function body
-    held, mysql, columns = "", False, {}
+    held, quote, ended, mysql, columns = [], "", False, False, {}
     creating = None
     for no, line in enumerate(lines, 1):
         if copy:
@@ -74,28 +103,30 @@ def read_sql(lines, now):
             if len(cells) != copy[1]:
                 d.bad_line = d.bad_line or no
             d.rows[copy[0]] += 1
-            for i in copy[2]:
+            for i, c in copy[2]:
                 if i < len(cells):
-                    d.stamp(copy[0], cells[i], limit)
+                    d.stamp(copy[0], c, cells[i], limit)
             continue
         if held:
-            held += line
+            held.append(line)
         elif dollar:
             if dollar in line:
                 dollar = None
             continue
         elif re.match(r"\s*INSERT\s+(?:IGNORE\s+)?INTO\s", line, re.I):
-            held = line
+            held, quote, ended = [line], "", False
         if held:
             rx = TOKEN if mysql else TOKEN_PG
-            left = rx.sub(lambda m: m[0] if m[0] in "();" else "", held)
-            if "'" in left or ";" not in left:
+            quote, more = quote_after(line, quote, mysql)
+            ended = ended or more
+            if quote or not ended:
                 continue
+            held = "".join(held)
             m = re.match(rf"\s*INSERT\s+(?:IGNORE\s+)?INTO\s+{NAME}\s*(\([^)]*\))?\s*(?:OVERRIDING \w+ VALUE\s*)?VALUES", held, re.I)
             if m:
                 table, depth, start = plain(m[1]), 0, m.end()
                 names = [plain(c.strip()) for c in m[2][1:-1].split(",")] if m[2] else columns.get(table, [])
-                whens = {i for i, c in enumerate(names) if WHEN.search(c)}
+                whens = [(i, c) for i, c in enumerate(names) if WHEN.search(c)]
                 begin = 0
                 for t in rx.finditer(held, start):
                     if t[0] == "(":
@@ -107,10 +138,10 @@ def read_sql(lines, now):
                         depth -= 1
                         if depth == 0 and whens:
                             row = re.findall(r"'((?:[^'\\]|\\.|'')*)'|([^,']+)(?=,|$)", held[begin:t.start()])
-                            for i in whens:
+                            for i, c in whens:
                                 if i < len(row):
-                                    d.stamp(table, row[i][0], limit)
-            held = ""
+                                    d.stamp(table, c, row[i][0], limit)
+            held = []
             continue
         if line.startswith("--"):
             if m := re.search(r"(?:Dumped by (pg_dump version [\d.]+)|(MySQL dump [\d.]+)|(MariaDB dump [\d.]+))", line):
@@ -120,7 +151,7 @@ def read_sql(lines, now):
             continue
         if m := re.match(rf"COPY {NAME} (?:\((.*)\) )?FROM stdin;", line):
             cols = [plain(c.strip()) for c in (m[2] or "").split(",")]
-            copy = (plain(m[1]), len(cols), [i for i, c in enumerate(cols) if WHEN.search(c)])
+            copy = (plain(m[1]), len(cols), [(i, c) for i, c in enumerate(cols) if WHEN.search(c)])
             d.rows[copy[0]] += 0
             continue
         if creating is not None:
@@ -173,7 +204,7 @@ def read_sqlite(path, now):
             for col in [r[1] for r in con.execute(f"pragma table_info({q})") if WHEN.search(r[1])]:
                 c = '"' + col.replace('"', '""') + '"'
                 for (v,) in con.execute(f"select max({c}) from {q} where typeof({c})='text'"):
-                    d.stamp(t, str(v), limit)
+                    d.stamp(t, col, str(v), limit)
     finally:
         con.close()
     return d
@@ -201,6 +232,76 @@ def same(name, counts):
     return hits[0] if len(hits) == 1 else None
 
 
+class Stopped(Exception):
+    pass
+
+
+def psql(env, name, *args, data=b""):
+    r = subprocess.run(["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1", "-d", name, *args], env=env, input=data, capture_output=True)
+    if r.returncode:
+        raise Stopped(r.stderr.decode("utf-8", "replace"))
+    return r.stdout.decode("utf-8", "replace").strip()
+
+
+def load(f, env, name):
+    """Give the file to the server without psql acting on a line of it. A part with no backslash holds no command for psql.
+    A part with one goes to the server as it is (-c). Rows go in as the answer to their own COPY."""
+    part, size, slash = [], 0, False
+
+    def send():
+        nonlocal part, size, slash
+        text, held = b"".join(part), slash
+        part, size, slash = [], 0, False
+        if not held:
+            psql(env, name, data=text)
+        elif len(text) > 120_000:
+            raise Stopped("ERROR: a part with a backslash is too long to send in one piece")
+        else:
+            psql(env, name, "-c", b"\n" + text)  # psql takes -c for its own command only when the backslash comes first
+
+    def add(lines):
+        nonlocal size, slash
+        more, held = sum(map(len, lines)), any(b"\\" in ln for ln in lines)
+        if part and size + more > (60_000 if slash or held else 8_000_000):
+            send()
+        part.extend(lines)
+        size, slash = size + more, slash or held
+
+    thing = []
+    for line in f:
+        if LEFT_OUT.match(line):
+            continue
+        if m := re.match(rb"SET client_encoding = '([\w-]+)';", line):
+            env["PGCLIENTENCODING"] = m[1].decode("ascii", "replace")
+        if re.match(rb"COPY .+ FROM stdin;\s*$", line):
+            add(thing)
+            thing = []
+            send()
+            with subprocess.Popen(["psql", "-X", "-q", "-d", name, "-c", line], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as proc:
+                for row in f:
+                    if row.rstrip(b"\r\n") == b"\\.":
+                        break
+                    try:
+                        proc.stdin.write(row)
+                    except BrokenPipeError:
+                        break
+                try:
+                    proc.stdin.close()
+                except BrokenPipeError:
+                    pass
+                proc.stdin = None
+                err = proc.communicate()[1]
+            if proc.returncode:
+                raise Stopped(err.decode("utf-8", "replace"))
+            continue
+        if line.startswith((b"-- Name: ", b"-- Data for Name: ", b"INSERT INTO ")):
+            add(thing)
+            thing = []
+        thing.append(line)
+    add(thing)
+    send()
+
+
 def restore(path, d, say):
     env = {k: v for k, v in os.environ.items() if k not in ("PGHOSTADDR", "PGSERVICE", "PGSERVICEFILE", "PGDATABASE", "DATABASE_URL", "PGOPTIONS")}
     host = env.get("PGHOST", "")
@@ -211,42 +312,56 @@ def restore(path, d, say):
         say("FAIL", f"not restored: the file switches databases, changes roles or runs commands ({d.unsafe[0]}). Read it, then restore by hand")
         return
     name = "restore_test_" + dt.datetime.now().strftime("%Y%m%d_%H%M%S_") + os.urandom(2).hex()
-    base = ["psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1"]
+    word, failed = os.urandom(16).hex(), ""
     try:
         made = subprocess.run(["createdb", name], env=env, capture_output=True, text=True)
         if made.returncode:
             say("FAIL", "not restored: " + (made.stderr.strip().splitlines() or ["createdb failed"])[0][:160])
             return
-        start = time.monotonic()
-        opener = gzip.open if str(path).endswith(".gz") else open
-        with subprocess.Popen(base + ["-d", name], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as proc:
+        # The file runs as a role that is no superuser: such a role cannot start programs, read files or reach another database.
+        limited = dict(env, PGUSER=name, PGPASSWORD=word, PGOPTIONS="-c search_path= -c check_function_bodies=false -c row_security=off -c client_min_messages=warning -c xmloption=content")
+        try:
+            psql(env, name, data=f"CREATE ROLE {name} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS PASSWORD '{word}'; "
+                 f"ALTER DATABASE {name} OWNER TO {name}; ALTER SCHEMA public OWNER TO {name};".encode())
             try:
-                with opener(path, "rb") as f:
-                    for line in f:
-                        if line.strip() != b"CREATE SCHEMA public;":  # every new database has it already
-                            proc.stdin.write(line)
-                proc.stdin.close()
-            except (BrokenPipeError, EOFError, OSError):
-                pass
-            proc.stdin = None
-            err = proc.communicate()[1].decode("utf-8", "replace")
+                psql(limited, name, "-c", "select 1")
+            except Stopped:  # many Linux servers let only the user of the same name in by the socket
+                limited["PGHOST"] = "localhost"
+                psql(limited, name, "-c", "select 1")
+        except Stopped as e:
+            print(f"        An empty database {name} was made. Remove it: dropdb {name}; dropuser --if-exists {name}")
+            say("FAIL", "not restored: no role without superuser rights could be made or used: " + str(e).strip()[:160])
+            return
+        start = time.monotonic()
+        try:
+            with (gzip.open if str(path).endswith(".gz") else open)(path, "rb") as f:
+                load(f, limited, name)
+        except Stopped as e:
+            failed = str(e) or "ERROR: psql gave no reason"
+        except (EOFError, OSError, ValueError) as e:
+            failed = f"ERROR: the file could not be read to its end: {e}"
         took = time.monotonic() - start
     except FileNotFoundError as e:
         say("FAIL", f"not restored: {e.filename} is not installed here")
         return
-    print(f"        The copy is the database {name}. Remove it yourself when you are done: dropdb {name}")
-    if proc.returncode:
-        first = next((ln for ln in err.splitlines() if "ERROR" in ln or "FATAL" in ln), err.strip()[:160])
+    print(f"        The copy is the database {name}. Remove it yourself when you are done: dropdb {name}; dropuser {name}")
+    if failed:
+        first = next((ln for ln in failed.splitlines() if "ERROR" in ln or "FATAL" in ln), failed.strip()[:160])
         first = first[max(first.find("ERROR"), first.find("FATAL"), 0):][:160]
         role = re.search(r'role "([\w-]+)" does not exist', first)
-        say("FAIL", f"the restore stops after {took:.1f} s: {first}" + (f". Make the role on this machine first: createuser --no-login {role[1]}" if role else ""))
+        rights = re.search(r"permission denied|must be (?:superuser|owner)", first)
+        say("FAIL", f"the restore stops after {took:.1f} s: {first}" + (f". Make the role on this machine first: createuser --no-login {role[1]}" if role else "")
+            + (". The file runs without superuser rights here. Read that line in the file, then restore by hand" if rights else ""))
         return
     wrong = []
     for t, n in d.rows.items():
         q = ".".join('"' + p.replace('"', '""') + '"' for p in t.split("."))
-        r = subprocess.run(base + ["-d", name, "-c", f"select count(*) from {q}"], env=env, capture_output=True, text=True)
-        if r.stdout.strip() != str(n):
-            wrong.append(f"{t} ({r.stdout.strip() or 'missing'}, the file has {n})")
+        try:
+            found = psql(limited, name, "-c", f"select count(*) from {q}")
+        except Stopped:
+            found = "missing"
+        if found != str(n):
+            wrong.append(f"{t} ({found}, the file has {n})")
     if wrong:
         say("FAIL", "restored with other counts: " + ", ".join(wrong[:5]))
     else:
@@ -265,7 +380,7 @@ def main(argv=None) -> int:
 
     def say(level, text):
         count[level] += 1
-        print(f"  {level:<5} {text}")
+        print(f"  {level:<5} {clean(text)}")
     try:
         now = dt.datetime.strptime(args.now.replace("T", " "), "%Y-%m-%d %H:%M") if args.now else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
         live = read_live(args.live) if args.live else None
@@ -312,7 +427,7 @@ def main(argv=None) -> int:
     print(f"\n  {'table':<34}{'in the file':>12}" + (f"{'live now':>12}" if live else ""))
     names = sorted(set(d.tables) | set(d.rows), key=lambda t: (-d.rows[t], t))
     for t in names[:40]:
-        line = f"  {t[:33]:<34}{d.rows[t]:>12,}"
+        line = f"  {clean(t)[:33]:<34}{d.rows[t]:>12,}"
         if live and (k := same(t, live)):
             diff = live[k] - d.rows[t]
             line += f"{live[k]:>12,}" + (f"   {abs(diff):,} {'fewer' if diff > 0 else 'more'} in the file" if diff else "")
@@ -332,9 +447,9 @@ def main(argv=None) -> int:
     if d.newest[0]:
         t = dt.datetime.strptime(d.newest[0][:16], "%Y-%m-%d %H:%M")
         hours = (now - t).total_seconds() / 3600
-        say("LOOK" if hours > 26 else "ok", f"the newest row is from {d.newest[0][:10]} at {d.newest[0][11:16]} UTC ({d.newest[1]}). Restore this now and about {max(0, hours):,.0f} hours of work are gone")
+        say("LOOK" if hours > 26 else "ok", f"the newest row is from {d.newest[0][:10]} at {d.newest[0][11:16]} UTC ({d.newest[1]}, column {d.newest[2]}). Restore this now and about {max(0, hours):,.0f} hours of work are gone")
     else:
-        say("LOOK", "no column with a time found, so nobody can say how old the newest row is")
+        say("LOOK", "no column named created, inserted, updated or modified with a time in it, so nobody can say how old the newest row is")
     lost = sorted(r for r in d.refs if "." in r and not d.rows.get(r))
     if any(r.startswith("auth.") for r in lost):
         say("FAIL", f"rows point to {next(r for r in lost if r.startswith('auth.'))}, which is not in the file: after a restore nobody can sign in")

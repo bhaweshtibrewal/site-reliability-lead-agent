@@ -16,7 +16,7 @@ One founder, a shop with 74 orders. The file of 27 December is there, 7 KB, no e
   public.product_photos                        9           9
 
   FAIL  live tables that are not in the file: auth.users
-  LOOK  the newest row is from 2026-12-27 at 21:00 UTC (public.orders). Restore this now and about 81 hours of work are gone
+  LOOK  the newest row is from 2026-12-27 at 21:00 UTC (public.orders, column created_at). Restore this now and about 81 hours of work are gone
   FAIL  rows point to auth.users, which is not in the file: after a restore nobody can sign in
   LOOK  there are tables about files. The files themselves are not in a database backup: where is their copy?
   FAIL  open to every visitor after a restore, granted with no row level security: public.orders

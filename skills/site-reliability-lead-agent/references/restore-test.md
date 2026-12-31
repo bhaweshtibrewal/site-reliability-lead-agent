@@ -40,7 +40,7 @@ python3 scripts/backup_check.py backup.sql --live counts.csv
 | not one row | Add the data. With Supabase's tool that is a second dump with `--data-only` |
 | rows point to `auth.users`, which is not in the file | Dump that schema too. Without it nobody can sign in |
 | live tables that are not in the file | A schema was left out |
-| the newest row is from ... | That is what you lose. Too much: make copies more often |
+| the newest row is from ... | It reads columns named created, inserted, updated or modified and says which one. That is what you lose. Too much: make copies more often |
 | open to every visitor after a restore | A table that anybody may read by its rights. Switch on row level security in the live one today |
 | tables about files | Copy the files on their own |
 
@@ -53,6 +53,10 @@ python3 scripts/backup_check.py backup.sql --restore
 It needs Postgres on your machine and makes a new database with today's date in its name. It counts every table and tells you
 how long it took. Write the time down: that is how long you are offline on a bad day, plus the time to find the file. It never
 drops anything, so remove the copy yourself with the line it prints.
+
+A backup file can hold commands. So the file runs as a new role without superuser rights, and `psql` never acts on a line of it.
+Two limits come with that. Owners and default rights in the file are left out. A dump that needs a superuser (some extensions,
+event triggers) stops with "permission denied": read that line, then restore by hand. Your own login must be allowed to make a role.
 
 What a restore into a **new live** database can hand you besides: the default rights of the new server, which may be wider than
 the ones you had. Compare rights and row level security before you send visitors there.

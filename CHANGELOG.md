@@ -2,6 +2,14 @@
 
 All notable changes to Site reliability lead are listed here. Versions follow semantic versioning.
 
+## v0.5.1
+
+- Fixed: `backup_check.py --restore` could run commands that stood in the backup file. Only a psql command at the start of a line was seen. In the middle of a line it started programs or went to another of your databases, and `COPY ... FROM PROGRAM` was not seen at all. If you ran `--restore` with v0.5.0 on a file you did not make yourself, look at what the file holds.
+- The file now runs as a new role that is no superuser, and `psql` never acts on a line of it. The line that removes the copy also removes that role. Owners and default rights in the file are left out. A dump that needs a superuser stops with a clear line.
+- Fixed: the age of a backup came from any column that ends in `_at`, `_on` or `_date`. A date of expiry made an old backup look like today's. Only columns named created, inserted, updated or modified count now. The line names the column. With none of them it says so.
+- Fixed: one INSERT over tens of thousands of lines took minutes. It takes a second now.
+- Fixed: names from the file and from the live counts could carry codes that change your terminal. They are left out now.
+
 ## v0.5.0
 
 - New: `scripts/backup_check.py` opens a Postgres, MySQL or SQLite backup and says if it is whole, what is missing against the live counts, how many hours you would lose, whether sign-ins are in it and which tables would be open. With `--restore` it loads a Postgres backup into a new database on your own machine and counts again. It never drops anything and prints no content. Tests and a sample included.
