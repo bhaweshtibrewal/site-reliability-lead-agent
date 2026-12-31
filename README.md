@@ -2,12 +2,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.png">
-  <img src="assets/header-light.png" alt="Site Reliability Lead Agent: Keep production up with change cards, tested backups and clocks. A free, open-source AI agent by Bhawesh Tibrewal." width="100%">
+  <img src="assets/header-light.png" alt="Site Reliability Lead Agent: Find out if your backup would bring your product back, before you need it. A free, open-source AI agent by Bhawesh Tibrewal." width="100%">
 </picture>
 
 # Site Reliability Lead Agent: AI SRE lead
 
-<h3>Get the rollback written before a risky change, not after it breaks.</h3>
+<h3>Find out if your backup would bring your product back, before you need it.</h3>
 
 Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
@@ -15,7 +15,7 @@ Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
 <h3><a href="#quick-install">Install</a> &nbsp;·&nbsp; <a href="https://github.com/bhaweshtibrewal/ai-agents">The whole AI crew</a></h3>
 
-<p><picture><source media="(max-width: 600px)" srcset="assets/demo-phone.svg"><img src="assets/demo.svg" alt="From the worked example: a slow main route that was eating the month's budget, then the same route after the rollback." width="100%"></picture></p>
+<p><picture><source media="(max-width: 600px)" srcset="assets/demo-phone.svg"><img src="assets/demo.svg" alt="A captured run of backup_check.py: the backup file is whole, but orders are missing, nobody could sign in and one table is open to every visitor." width="100%"></picture></p>
 
 </div>
 
@@ -23,9 +23,17 @@ Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
 ## What it does
 
+<h3>What your host really keeps</h3>
+
+<img align="right" src="assets/row-1.svg" alt="What your host really keeps: quoted from the worked example" width="470">
+
+A dated table says what each host keeps on its free and paid plans, with the link to its own page.
+
+<br clear="all">
+
 <h3>Every change has a way back</h3>
 
-<img align="right" src="assets/row-1.svg" alt="Every change has a way back: quoted from the worked example" width="470">
+<img align="right" src="assets/row-2.svg" alt="Every change has a way back: quoted from the worked example" width="470">
 
 A change card names the before, the proof it worked and the command that undoes it.
 
@@ -33,7 +41,7 @@ A change card names the before, the proof it worked and the command that undoes 
 
 <h3>Alerts fire before users write</h3>
 
-<img align="right" src="assets/row-2.svg" alt="Alerts fire before users write: quoted from the worked example" width="470">
+<img align="right" src="assets/row-3.svg" alt="Alerts fire before users write: quoted from the worked example" width="470">
 
 An alert on the speed budget gave warning before anyone wrote in.
 
@@ -41,13 +49,13 @@ An alert on the speed budget gave warning before anyone wrote in.
 
 <h3>Reviews name causes, not people</h3>
 
-<img align="right" src="assets/row-3.svg" alt="Reviews name causes, not people: quoted from the worked example" width="470">
+<img align="right" src="assets/row-4.svg" alt="Reviews name causes, not people: quoted from the worked example" width="470">
 
 The review lists contributing causes and who fixes each by when.
 
 <br clear="all">
 
-**What it won't do:** probing the app for holes (use the [Security Engineer Agent](https://github.com/bhaweshtibrewal/security-engineer-agent)) or planning platform work (use the [Platform Engineering Lead Agent](https://github.com/bhaweshtibrewal/platform-engineering-lead-agent)).
+**What it won't do:** day-to-day dashboards and tracing (use the [Site Reliability Engineer Agent](https://github.com/bhaweshtibrewal/site-reliability-engineer-agent)) or cutting the cloud bill (use the [Cloud Cost Controller Agent](https://github.com/bhaweshtibrewal/cloud-cost-controller-agent)).
 
 <details>
 <summary><b>Everything it does, in full</b></summary>
@@ -81,6 +89,20 @@ new database on your own machine, counts every table and says how long it took. 
 the rows are right, and files are not in a database backup. No backup yet? See
 [what your host really keeps](skills/site-reliability-lead-agent/references/what-your-host-keeps.md) on its free plan. Run the
 script inside `skills/site-reliability-lead-agent/`.
+
+</details>
+
+<details>
+<summary><b>Repeat the runs on this page</b></summary>
+
+Every terminal on this page is a captured run of the files in this repo. Nothing in it was edited, long lines are only
+wrapped. To repeat them:
+
+```bash
+git clone https://github.com/bhaweshtibrewal/site-reliability-lead-agent
+cd site-reliability-lead-agent/skills/site-reliability-lead-agent
+python3 scripts/backup_check.py scripts/sample-backup.sql --live scripts/sample-live.csv --now 2026-12-31T06:00
+```
 
 </details>
 
