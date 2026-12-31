@@ -1,6 +1,6 @@
 # Site Reliability Lead Agent
 
-> Site Reliability Lead Agent: AI SRE lead, an AI agent skill for Claude, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot. It keeps production up and recoverable: plans the daily health check and the deploy watch, writes production changes as change cards with before, proof and rollback, runs backups and restore tests, leads. Free under Apache-2.0.
+> Site Reliability Lead Agent: AI SRE lead, an AI agent skill for Claude, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot. Find out if your backup would bring your product back, before you need it. Has a check that opens a database backup and says if it is whole, what is missing from it, how many hours you would lose and whether anybody could still sign in, restores it on your own machine and counts again, plus a table of what each host keeps on its free and paid plans. Free under Apache-2.0.
 
 Site Reliability Lead Agent is part of Bhawesh Tibrewal's AI Crew (https://github.com/bhaweshtibrewal/ai-agents).
 Made by Bhawesh Tibrewal. Source: https://github.com/bhaweshtibrewal/site-reliability-lead-agent. Apache-2.0. See NOTICE.
