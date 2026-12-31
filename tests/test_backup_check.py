@@ -120,7 +120,10 @@ def test_restore_never_leaves_this_machine():
 def test_real_restore():
     if not all(shutil.which(x) for x in ("initdb", "pg_ctl", "createdb", "psql")):
         return print("SKIPPED: no Postgres here, the real restore was not tried")
-    d = tempfile.mkdtemp(prefix="bc", dir="/tmp")
+    try:
+        d = tempfile.mkdtemp(prefix="bc", dir="/tmp")  # a socket path has to be short
+    except PermissionError:
+        return print("SKIPPED: no writing in /tmp here, the real restore was not tried")
     keep = {k: os.environ.get(k) for k in ("PGHOST", "PGPORT", "PGUSER")}
     try:
         subprocess.run(["initdb", "-D", f"{d}/data", "-U", "postgres", "-A", "trust"], check=True, capture_output=True)

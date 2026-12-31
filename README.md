@@ -19,28 +19,9 @@ Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
 </div>
 
-**Site Reliability Lead Agent** is a free, open-source AI agent skill. It keeps production up and recoverable with change cards, tested backups, deploy watches and incidents run on fixed clocks. It works in any agent that loads the open Agent Skills format: Claude Code and the Claude apps, ChatGPT, Gemini, Codex, Cursor, GitHub Copilot and local agents (see [Use it with](#use-it-with)). An `AGENTS.md` copy covers other coding agents.
+**Site Reliability Lead Agent** is a free, open-source AI agent skill. It opens your database backup before you need it and says what is missing, how many hours you would lose and whether anybody could still sign in. It also writes change cards with a way back and leads you through an incident. It works in any agent that loads the open Agent Skills format: Claude Code and the Claude apps, ChatGPT, Gemini, Codex, Cursor, GitHub Copilot and local agents (see [Use it with](#use-it-with)). An `AGENTS.md` copy covers other coding agents.
 
 ## What it does
-
-**A script makes a backup every night. Would it bring your product back?** This one is whole, has no error in the log and lets
-nobody sign in:
-
-```text
-$ python3 scripts/backup_check.py scripts/sample-backup.sql --live scripts/sample-live.csv --now "2026-12-31T06:00"
-  ok    whole: it has its proper end
-  public.orders                               60          74   14 fewer in the file
-  FAIL  live tables that are not in the file: auth.users
-  LOOK  the newest row is from 2026-12-27 at 21:00 UTC (public.orders, column created_at). Restore this now and about 81 hours of work are gone
-  FAIL  rows point to auth.users, which is not in the file: after a restore nobody can sign in
-  FAIL  open to every visitor after a restore, granted with no row level security: public.orders
-```
-
-Shortened. It reads Postgres, MySQL and SQLite backups and prints no content. With `--restore` it loads a Postgres backup into a
-new database on your own machine, counts every table and says how long it took. It never drops anything. It does not know if
-the rows are right, and files are not in a database backup. No backup yet? See
-[what your host really keeps](skills/site-reliability-lead-agent/references/what-your-host-keeps.md) on its free plan. Run the
-script inside `skills/site-reliability-lead-agent/`.
 
 <h3>Every change has a way back</h3>
 
@@ -81,6 +62,25 @@ The review lists contributing causes and who fixes each by when.
 8. **A few alerts** on what users feel.
 
 It prepares commands. You run or approve what changes production.
+
+**A script makes a backup every night. Would it bring your product back?** This one is whole, has no error in the log and lets
+nobody sign in:
+
+```text
+$ python3 scripts/backup_check.py scripts/sample-backup.sql --live scripts/sample-live.csv --now "2026-12-31T06:00"
+  ok    whole: it has its proper end
+  public.orders                               60          74   14 fewer in the file
+  FAIL  live tables that are not in the file: auth.users
+  LOOK  the newest row is from 2026-12-27 at 21:00 UTC (public.orders, column created_at). Restore this now and about 81 hours of work are gone
+  FAIL  rows point to auth.users, which is not in the file: after a restore nobody can sign in
+  FAIL  open to every visitor after a restore, granted with no row level security: public.orders
+```
+
+Shortened. It reads Postgres, MySQL and SQLite backups and prints no content. With `--restore` it loads a Postgres backup into a
+new database on your own machine, counts every table and says how long it took. It never drops anything. It does not know if
+the rows are right, and files are not in a database backup. No backup yet? See
+[what your host really keeps](skills/site-reliability-lead-agent/references/what-your-host-keeps.md) on its free plan. Run the
+script inside `skills/site-reliability-lead-agent/`.
 
 </details>
 
@@ -202,7 +202,7 @@ mkdir -p ~/.agents/skills && cp -R site-reliability-lead-agent/skills/site-relia
 
 ### What is Site Reliability Lead Agent?
 
-Site Reliability Lead Agent is a free, open-source AI agent skill published as part of Bhawesh Tibrewal's AI Crew. It keeps production up and recoverable with change cards, tested backups, deploy watches and incidents run on fixed clocks.
+Site Reliability Lead Agent is a free, open-source AI agent skill published as part of Bhawesh Tibrewal's AI Crew. It opens your database backup before you need it and says what is missing, how many hours you would lose and whether anybody could still sign in. It also writes change cards with a way back and leads you through an incident.
 
 ### Is Site Reliability Lead Agent a Claude skill?
 
