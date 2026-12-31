@@ -11,7 +11,7 @@
 
 Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 
-<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-licence-dark.svg"><img src="assets/badge-licence-light.svg" alt="Licence: APACHE-2.0" height="30"></picture></a> <a href="CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-version-dark.svg"><img src="assets/badge-version-light.svg" alt="Version: 0.4.0" height="30"></picture></a> <a href="https://www.npmjs.com/package/bhaweshtibrewal-crew"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-mcp-dark.svg"><img src="assets/badge-mcp-light.svg" alt="Mcp: ON NPM" height="30"></picture></a> <a href="https://bhaweshtibrewal.com/ai-agents/site-reliability-lead-agent/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-site-dark.svg"><img src="assets/badge-site-light.svg" alt="Website of the crew" height="30"></picture></a>
+<a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-licence-dark.svg"><img src="assets/badge-licence-light.svg" alt="Licence: APACHE-2.0" height="30"></picture></a> <a href="CHANGELOG.md"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-version-dark.svg"><img src="assets/badge-version-light.svg" alt="Version: 0.5.0" height="30"></picture></a> <a href="https://www.npmjs.com/package/bhaweshtibrewal-crew"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-mcp-dark.svg"><img src="assets/badge-mcp-light.svg" alt="Mcp: ON NPM" height="30"></picture></a> <a href="https://bhaweshtibrewal.com/ai-agents/site-reliability-lead-agent/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/badge-site-dark.svg"><img src="assets/badge-site-light.svg" alt="Website of the crew" height="30"></picture></a>
 
 <h3><a href="#quick-install">Install</a> &nbsp;·&nbsp; <a href="https://github.com/bhaweshtibrewal/ai-agents">The whole AI crew</a></h3>
 
@@ -22,6 +22,25 @@ Works in Claude Code, ChatGPT, Gemini, Codex, Cursor and GitHub Copilot.
 **Site Reliability Lead Agent** is a free, open-source AI agent skill. It keeps production up and recoverable with change cards, tested backups, deploy watches and incidents run on fixed clocks. It works in any agent that loads the open Agent Skills format: Claude Code and the Claude apps, ChatGPT, Gemini, Codex, Cursor, GitHub Copilot and local agents (see [Use it with](#use-it-with)). An `AGENTS.md` copy covers other coding agents.
 
 ## What it does
+
+**A script makes a backup every night. Would it bring your product back?** This one is whole, has no error in the log and lets
+nobody sign in:
+
+```text
+$ python3 scripts/backup_check.py scripts/sample-backup.sql --live scripts/sample-live.csv --now "2026-12-31T06:00"
+  ok    whole: it has its proper end
+  public.orders                               60          74   14 fewer in the file
+  FAIL  live tables that are not in the file: auth.users
+  LOOK  the newest row is from 2026-12-27 at 21:00 UTC (public.orders). Restore this now and about 81 hours of work are gone
+  FAIL  rows point to auth.users, which is not in the file: after a restore nobody can sign in
+  FAIL  open to every visitor after a restore, granted with no row level security: public.orders
+```
+
+Shortened. It reads Postgres, MySQL and SQLite backups and prints no content. With `--restore` it loads a Postgres backup into a
+new database on your own machine, counts every table and says how long it took. It never drops anything. It does not know if
+the rows are right, and files are not in a database backup. No backup yet? See
+[what your host really keeps](skills/site-reliability-lead-agent/references/what-your-host-keeps.md) on its free plan. Run the
+script inside `skills/site-reliability-lead-agent/`.
 
 <h3>Every change has a way back</h3>
 
@@ -52,20 +71,16 @@ The review lists contributing causes and who fixes each by when.
 <details>
 <summary><b>Everything it does, in full</b></summary>
 
-The skill turns your coding agent into a site reliability lead. It:
+1. **The backup check.** Whole or cut off, rows against the live counts, hours you would lose, missing sign-ins, open tables.
+2. **A real restore** on your own machine, with the time it takes.
+3. **What your host keeps.** Free and paid plans of 13 hosts, from their own pages, read on 31 December 2026.
+4. **Incidents.** One severity table for outages and leaks, what to do in the first two hours and a record.
+5. **Change cards.** The command, the proof and the way back, before a risky change.
+6. **Push to deploy.** Main is what runs, and a build that stops when a value is missing.
+7. **The watch after a push** and a daily look in one line.
+8. **A few alerts** on what users feel.
 
-1. Plans the daily health check and the deploy watch after every push.
-2. Writes every production change as a change card with before, the exact command, proof, rollback and window.
-3. Runs incidents on fixed clocks with a timed, restricted record.
-4. Keeps backups honest with dead-man checks, quarterly restore tests and a privilege gate on restore.
-5. Sequences launch days and region moves and makes the call on which free-tier limit fails first.
-6. Sets two or three service level objectives with an error budget and alerts on user-felt symptoms.
-7. Writes a blame-free review after every incident and keeps a status update cadence during it.
-8. Sets up push-to-deploy per repo with a build step that stops on a missing value, plus push locks.
-9. Groups finished work into one release when the owner calls it final, and keeps notes off deploying branches.
-
-The references folder holds the push-to-deploy guide, the change card template, the incident plan with a review template, the backup
-playbook, the health check, objectives and alerts and one worked example.
+It prepares commands. You run or approve what changes production.
 
 </details>
 
@@ -98,28 +113,27 @@ Setup lines for other clients are in the [MCP server README](https://github.com/
 
 ## First run
 
-On first use in a project the skill sets itself up. It reads `.crew/profile.md` (shared by every crew member) and
-`.crew/site-reliability-lead-agent.md`, or detects what it can from your project and asks at most 5 short questions with suggested
-defaults. It lists every branch and workflow that can deploy, then asks how migrations are applied and who approves risky changes. Skip any question, or say "reconfigure" later. No secrets are stored, only environment
-variable names.
+You get a first result from what you paste or point at, before any question. Then the skill reads `.crew/profile.md` (shared
+by every crew member) and `.crew/site-reliability-lead-agent.md` if they exist, asks at most 3 short questions with defaults and offers to
+save the answers: the host and its plan, where the newest backup lies and which branch goes live. Skip any question, or say "reconfigure" later. No secrets are
+stored, only environment variable names.
 
 ## How it works
 
-1. The skill is one folder: `skills/site-reliability-lead-agent/SKILL.md` plus 7 reference files that load only when a step needs them.
+1. The skill is one folder: `skills/site-reliability-lead-agent/SKILL.md` plus 8 reference files that load only when a step needs them.
 2. The agent loads it when a request matches the skill's description, or when it is asked for by name.
 3. It follows the written workflow step by step and asks only for what is missing.
-4. The skill is plain Markdown: no binary, no background process and no account.
+4. The skill is Markdown and one Python script (standard library, no network). `--restore` uses the Postgres on your own machine. No binary, no background process and no account.
 
 ## Rules it follows
 
 From `SKILL.md`, word for word:
 
-- Work in short, plain sentences. Cite files and commands.
-- A plan or a branch is called a plan or a branch, never "live", until the deploy watch shows it.
-- Never print a secret: no keys, tokens, webhook URLs, health-check URLs, server addresses or key fingerprints.
-- Production writes, environment variable changes, firewall publishes and migrations belong to a human. You prepare the exact command, the proof and the rollback.
-- Never route around a tool or policy that refuses a production write.
-- An environment variable change reaches production only through a rebuild, and the rebuild is proven.
+- Never invent facts, numbers or quotes. What a host keeps comes with its link and date.
+- A backup nobody has restored is a guess. Say so.
+- Changes in production are run or approved by the owner. You prepare the exact command, the proof and the way back.
+- Never print a secret: no keys, database addresses, webhook or health check addresses.
+- Never go round a tool or a rule that refuses a production write.
 
 </details>
 
@@ -266,7 +280,9 @@ Installer commands change between versions. If one fails, check it against your 
 
 ```text
 skills/site-reliability-lead-agent/SKILL.md          the workflow (Agent Skills format)
-skills/site-reliability-lead-agent/references/playbooks, templates and checklists
+skills/site-reliability-lead-agent/references/       tables, templates and the worked example
+skills/site-reliability-lead-agent/scripts/          the scripts the skill runs
+tests/                            plain-assert tests (python3 tests/run_all.py)
 AGENTS.md                         the same workflow for other agents
 tools/check_repo.py               lint: leaks, ids, contact details, house style
 .claude-plugin/plugin.json        plugin manifest
@@ -285,6 +301,7 @@ CITATION.cff                      how to cite this repo
 export CHECK_BANNED_WORDS=path/to/banned-words.txt   # your own private list, one word per line, never committed
 python3 tools/check_repo.py --generic   # --generic: the video-study checks (post ids, view counts, captions) are off
 gitleaks detect --source .
+python3 tests/run_all.py   # the restore test needs Postgres, else it says SKIPPED
 pip install skills-ref && agentskills validate skills/site-reliability-lead-agent   # the skills-ref package installs agentskills
 ```
 

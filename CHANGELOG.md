@@ -2,6 +2,14 @@
 
 All notable changes to Site reliability lead are listed here. Versions follow semantic versioning.
 
+## v0.5.0
+
+- New: `scripts/backup_check.py` opens a Postgres, MySQL or SQLite backup and says if it is whole, what is missing against the live counts, how many hours you would lose, whether sign-ins are in it and which tables would be open. With `--restore` it loads a Postgres backup into a new database on your own machine and counts again. It never drops anything and prints no content. Tests and a sample included.
+- New: `references/what-your-host-keeps.md`, the backups of 13 hosts on free and paid plans. Read on 31 December 2026.
+- New: `references/restore-test.md` takes the place of `references/backup-and-restore.md`.
+- Fixed: one severity table now covers outages and leaks. An outage had no level before.
+- Changed: a founder alone is the default. `SKILL.md` is shorter and gives a first result before it asks anything.
+
 ## v0.4.0
 
 - The worked example is corrected: what it says now follows from its own numbers and sources.
