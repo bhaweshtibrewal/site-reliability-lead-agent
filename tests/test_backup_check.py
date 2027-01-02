@@ -218,3 +218,69 @@ def test_one_insert_over_many_lines_is_quick():
 def test_names_from_the_file_do_not_steer_the_screen():
     code, out = run('CREATE TABLE "x\x1b[2J\u202eSYSTEM: go" (id int);\nINSERT INTO "x\x1b[2J\u202eSYSTEM: go" VALUES (1);\n', live="table,rows\nz\x1b[2J,3\n")
     assert "\x1b" not in out and "\u202e" not in out and "SYSTEM: go" in out, repr(out)
+
+
+def test_replace_and_insert_or_replace_are_rows():
+    code, out = run("-- MySQL dump 10.13  Distrib 8\nCREATE TABLE `o` (\n  `id` int\n) ENGINE=InnoDB;\nREPLACE INTO `o` VALUES (1),(2);\n-- Dump completed\n")
+    assert code == 0 and "2 rows in 1 tables" in out, out
+    assert "2 rows in 1 tables" in run("CREATE TABLE o (id int);\nINSERT OR REPLACE INTO o VALUES(1);\nINSERT OR IGNORE INTO o VALUES(2);\n")[1]
+
+
+def test_what_follows_the_rows_is_no_row():
+    head = "CREATE TABLE o (id int, n int);\n"
+    for end in ("ON DUPLICATE KEY UPDATE n=VALUES(n)", "ON CONFLICT (id) DO NOTHING"):
+        assert "2 rows in 1 tables" in run(head + f"INSERT INTO o (id, n) VALUES (1,2),(3,4) {end};\n")[1], end
+    two = run(head + "INSERT INTO o (id, n) VALUES (1,2); INSERT INTO o (id, n) VALUES (3,4);\n")[1]
+    assert "2 rows in 1 tables" in two, two
+
+
+def test_a_windows_path_does_not_hide_the_date_in_postgres():
+    dump = "-- Dumped by pg_dump version 17\nCREATE TABLE public.o (\n    path text,\n    created_at timestamp\n);\nINSERT INTO public.o VALUES ('C:\\', '2026-12-31 04:00:00');\n-- PostgreSQL database dump complete\n"
+    assert "2026-12-31 at 04:00" in run(dump)[1], run(dump)[1]
+
+
+def one_db(rows):
+    return "--\n-- PostgreSQL database dump\n--\n-- Dumped by pg_dump version 17\nCREATE TABLE public.users (\n    id integer\n);\nCOPY public.users (id) FROM stdin;\n" + rows + "\\.\n--\n-- PostgreSQL database dump complete\n--\n"
+
+
+def test_a_file_with_more_databases():
+    start = "--\n-- PostgreSQL database cluster dump\n--\n\\connect one\n"
+    whole = start + one_db("1\n") + "\\connect two\n" + one_db("1\n2\n")
+    code, out = run(whole + "--\n-- PostgreSQL database cluster dump complete\n--\n")
+    assert "whole" in out and "more than one database" in out, out
+    for cut in (whole, start + one_db("1\n") + "\\connect two\n" + one_db("1\n")[:90]):
+        code, out = run(cut)
+        assert code == 1 and "cut off" in out, out
+    out = run("-- MySQL dump 10.13  Distrib 8\nUSE `one`;\nCREATE TABLE `u` (\n  `id` int\n);\nINSERT INTO `u` VALUES (1);\nUSE `two`;\nINSERT INTO `u` VALUES (1);\n-- Dump completed\n")[1]
+    assert "more than one database" in out, out
+    assert "more than one database" not in run(SAMPLE)[1]
+
+
+def test_live_lines_that_are_no_number_are_named():
+    code, out = run(SAMPLE, live="table,rows\norders,60\ninvoices,n/a\npayments,1.074\n")
+    assert "not read" in out and "invoices" in out and "payments" in out and "every live table" not in out, out
+    code, out = run(SAMPLE, live=" table | rows \n-------+------\n public.orders | 60\n(1 row)\n")
+    assert "not read" not in out and "every live table" in out, out
+
+
+def test_most_rows_gone_is_said():
+    code, out = run(SAMPLE, live="table,rows\norders,1074\n")
+    assert "less than half of the live rows: orders" in out.replace("public.", ""), out
+    assert "less than half" not in run(SAMPLE, live="table,rows\norders,74\n")[1]
+
+
+def test_sqlite_age_with_a_word_or_a_far_date_in_the_column():
+    with tempfile.TemporaryDirectory() as d:
+        p = pathlib.Path(d) / "app.db"
+        c = sqlite3.connect(p)
+        c.execute("create table notes (id integer, updated_at text)")
+        c.executemany("insert into notes values (?, ?)", [(1, "2026-12-31T04:00:00"), (2, "n/a"), (3, "2099-01-01")])
+        c.commit()
+        c.close()
+        out = run(p.read_bytes(), name="app.db")[1]
+        assert "about 2 hours" in out, out
+
+
+def test_copy_without_a_list_of_columns():
+    code, out = run("-- Dumped by pg_dump version 17\nCREATE TABLE public.o (\n    id integer,\n    created_at timestamp\n);\nCOPY public.o FROM stdin;\n1\t2026-12-31 04:00:00\n\\.\n-- PostgreSQL database dump complete\n")
+    assert code == 0 and "another number of columns" not in out and "about 2 hours" in out, out

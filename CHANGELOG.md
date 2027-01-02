@@ -2,6 +2,16 @@
 
 All notable changes to Site reliability lead are listed here. Versions follow semantic versioning.
 
+## v0.5.4
+
+- Fixed: `backup_check.py` did not count rows written with REPLACE INTO and INSERT OR REPLACE INTO. It said that only the shape was saved.
+- Fixed: a part such as `ON CONFLICT (id)` or `ON DUPLICATE KEY UPDATE n=VALUES(n)` was counted as one more row. So was a second statement on the same line.
+- Fixed: a server dump with several databases that was cut off after the first one was called whole. Tables with one name in two databases are counted together and the script says so now.
+- Fixed: lines of the live counts without a whole number were left out without a word, next to "every live table is in the file".
+- New line: tables with less than half of the live rows are named.
+- Fixed: in a Postgres file a value that ends in a backslash hid the date behind it. In a SQLite file one word or one far date in the column hid the age.
+- Fixed: a COPY without a list of columns gave a false FAIL.
+
 ## v0.5.3
 
 - The public text no longer names specific AI tools: it says any AI assistant or agent.

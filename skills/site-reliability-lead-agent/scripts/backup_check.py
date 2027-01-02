@@ -30,10 +30,13 @@ import unicodedata
 from collections import Counter
 
 NAME = r'((?:"[^"]+"|`[^`]+`|[\w$]+)(?:\.(?:"[^"]+"|`[^`]+`|[\w$]+))?)'
+INSERT = r"\s*(?:INSERT(?:\s+(?:IGNORE|OR\s+\w+))?|REPLACE)\s+INTO\s"
 TOKEN = re.compile(r"'(?:[^'\\]|\\.|'')*'|[();]", re.S)
 TOKEN_PG = re.compile(r"[eE]'(?:[^'\\]|\\.|'')*'|'(?:[^']|'')*'|[();]", re.S)
 WHEN = re.compile(r"(?:^|_|last|date|row)(?:created|inserted|updated|modified)(?:_?(?:at|on|date|time|timestamp|ts|utc))?$", re.I)
 LEFT_OUT = re.compile(rb"(?:ALTER .+ OWNER TO .+;|ALTER DEFAULT PRIVILEGES .+;|COMMENT ON EXTENSION .+;|CREATE SCHEMA public;|\\(?:un)?restrict \w+)\s*$")
+CELL = re.compile(r"'((?:[^'\\]|\\.|'')*)'|(?<![^,])([^,']+)(?=,|$)", re.S)
+CELL_PG = re.compile(r"[eE]'((?:[^'\\]|\\.|'')*)'|'((?:[^']|'')*)'|(?<![^,])([^,']+)(?=,|$)", re.S)
 STAMP = re.compile(r"(\d{4}-\d\d-\d\d)(?:[ T](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(?:([+-])(\d\d):?(\d\d)?)?)?")
 OPEN_ROLES = r"\b(?:PUBLIC|anon|authenticated)\b"
 
@@ -53,7 +56,7 @@ class Dump:
         self.maker, self.ended, self.bad_line = "", False, 0
         self.rls, self.open_grants, self.grants, self.refs, self.extensions = set(), set(), 0, set(), []
         self.triggers = self.policies = self.functions = 0
-        self.unsafe = []
+        self.unsafe, self.databases = [], set()
 
     def stamp(self, table, column, text, limit):
         m = STAMP.match(text)
@@ -93,14 +96,14 @@ def read_sql(lines, now):
     copy = None          # (table, number of columns, [(index, name) of time columns])
     dollar = None        # inside a function body
     held, quote, ended, mysql, columns = [], "", False, False, {}
-    creating = None
+    creating, whole_server = None, False
     for no, line in enumerate(lines, 1):
         if copy:
             if line.rstrip("\r\n") == "\\.":
                 copy = None
                 continue
             cells = line.rstrip("\n").split("\t")
-            if len(cells) != copy[1]:
+            if copy[1] and len(cells) != copy[1]:
                 d.bad_line = d.bad_line or no
             d.rows[copy[0]] += 1
             for i, c in copy[2]:
@@ -113,7 +116,7 @@ def read_sql(lines, now):
             if dollar in line:
                 dollar = None
             continue
-        elif re.match(r"\s*INSERT\s+(?:IGNORE\s+)?INTO\s", line, re.I):
+        elif re.match(INSERT, line, re.I):
             held, quote, ended = [line], "", False
         if held:
             rx = TOKEN if mysql else TOKEN_PG
@@ -122,36 +125,44 @@ def read_sql(lines, now):
             if quote or not ended:
                 continue
             held = "".join(held)
-            m = re.match(rf"\s*INSERT\s+(?:IGNORE\s+)?INTO\s+{NAME}\s*(\([^)]*\))?\s*(?:OVERRIDING \w+ VALUE\s*)?VALUES", held, re.I)
-            if m:
-                table, depth, start = plain(m[1]), 0, m.end()
+            head, pos = re.compile(rf"{INSERT}\s*{NAME}\s*(\([^)]*\))?\s*(?:OVERRIDING \w+ VALUE\s*)?VALUES", re.I), 0
+            while m := head.match(held, pos):  # one line can hold more than one statement
+                table, depth, last, pos = plain(m[1]), 0, m.end(), len(held)
                 names = [plain(c.strip()) for c in m[2][1:-1].split(",")] if m[2] else columns.get(table, [])
                 whens = [(i, c) for i, c in enumerate(names) if WHEN.search(c)]
-                begin = 0
-                for t in rx.finditer(held, start):
+                rows = True
+                for t in rx.finditer(held, m.end()):
+                    if t[0] == ";" and depth == 0:
+                        pos = t.end()
+                        break
                     if t[0] == "(":
                         depth += 1
-                        if depth == 1:
-                            d.rows[table] += 1
-                            begin = t.end()
+                        if depth == 1:  # after the rows: ON CONFLICT (id), ON DUPLICATE KEY UPDATE n=VALUES(n)
+                            rows = rows and not held[last:t.start()].strip(" \t\r\n,")
+                            d.rows[table] += rows
+                            last = t.end()
                     elif t[0] == ")":
                         depth -= 1
-                        if depth == 0 and whens:
-                            row = re.findall(r"'((?:[^'\\]|\\.|'')*)'|([^,']+)(?=,|$)", held[begin:t.start()])
-                            for i, c in whens:
-                                if i < len(row):
-                                    d.stamp(table, c, row[i][0], limit)
+                        if depth == 0:
+                            if whens and rows:
+                                row = [next((g for g in c.groups() if g is not None), "") for c in (CELL if mysql else CELL_PG).finditer(held[last:t.start()])]
+                                for i, c in whens:
+                                    if i < len(row):
+                                        d.stamp(table, c, row[i], limit)
+                            last = t.end()
             held = []
             continue
         if line.startswith("--"):
             if m := re.search(r"(?:Dumped by (pg_dump version [\d.]+)|(MySQL dump [\d.]+)|(MariaDB dump [\d.]+))", line):
                 d.maker, mysql = m[1] or m[2] or m[3], bool(m[2] or m[3])
-            if re.search(r"database dump complete|Dump completed", line):
+            if re.match(r"-- PostgreSQL database (?:cluster )?dump\s*$", line):
+                d.ended, whole_server = False, whole_server or "cluster" in line
+            if re.search("database cluster dump complete" if whole_server else "database dump complete|Dump completed", line):
                 d.ended = True
             continue
         if m := re.match(rf"COPY {NAME} (?:\((.*)\) )?FROM stdin;", line):
-            cols = [plain(c.strip()) for c in (m[2] or "").split(",")]
-            copy = (plain(m[1]), len(cols), [(i, c) for i, c in enumerate(cols) if WHEN.search(c)])
+            cols = [plain(c.strip()) for c in m[2].split(",")] if m[2] else columns.get(plain(m[1]), [])
+            copy = (plain(m[1]), len(cols) if m[2] else 0, [(i, c) for i, c in enumerate(cols) if WHEN.search(c)])
             d.rows[copy[0]] += 0
             continue
         if creating is not None:
@@ -175,6 +186,8 @@ def read_sql(lines, now):
             d.grants += 1
             if re.search(OPEN_ROLES, m[2]):
                 d.open_grants.add(plain(m[1]))
+        if m := re.match(r'(?:\\connect\s+(?:-reuse-previous=\w+\s+)?|USE\s+)(["`]?[^"`;\s]+)', line):
+            d.databases.add(plain(m[1]))
         if m := re.match(r'\s*CREATE EXTENSION (?:IF NOT EXISTS )?"?([\w-]+)', line, re.I):
             d.extensions.append(m[1])
         d.triggers += bool(re.match(r"\s*CREATE (?:CONSTRAINT )?TRIGGER\b", line, re.I))
@@ -203,7 +216,7 @@ def read_sqlite(path, now):
             d.rows[t] = con.execute(f"select count(*) from {q}").fetchone()[0]
             for col in [r[1] for r in con.execute(f"pragma table_info({q})") if WHEN.search(r[1])]:
                 c = '"' + col.replace('"', '""') + '"'
-                for (v,) in con.execute(f"select max({c}) from {q} where typeof({c})='text'"):
+                for (v,) in con.execute(f"select max({c}) from {q} where typeof({c})='text' and {c} glob '[0-9][0-9][0-9][0-9]-[0-9][0-9]-*' and {c} <= ?", (limit,)):
                     d.stamp(t, col, str(v), limit)
     finally:
         con.close()
@@ -213,14 +226,16 @@ def read_sqlite(path, now):
 def read_live(path):
     text = pathlib.Path(path).read_text(encoding="utf-8-sig")
     rows = [r for r in csv.reader(text.splitlines(), delimiter="|" if "|" in text and "," not in text.splitlines()[0] else ",") if len(r) >= 2]
-    out = {}
-    for r in rows:
+    out, unread = {}, []
+    for no, r in enumerate(rows):
         n = re.sub(r"[ ,_']", "", r[1])
         if n.isdigit():
             out[plain(r[0].strip())] = int(n)
+        elif no and r[0].strip(" -+:"):  # the first line names the columns
+            unread.append(r[0].strip())
     if not out:
         raise ValueError(f"no line with a table and a number in {path}")
-    return out
+    return out, unread
 
 
 def same(name, counts):
@@ -383,7 +398,7 @@ def main(argv=None) -> int:
         print(f"  {level:<5} {clean(text)}")
     try:
         now = dt.datetime.strptime(args.now.replace("T", " "), "%Y-%m-%d %H:%M") if args.now else dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-        live = read_live(args.live) if args.live else None
+        live, unread = read_live(args.live) if args.live else (None, [])
         if not path.is_file():
             raise ValueError(f"no file {path}")
         if not path.stat().st_size:
@@ -420,6 +435,8 @@ def main(argv=None) -> int:
         say("FAIL", "cut off: the end is missing. A restore stops in the middle" if d.maker != "SQLite file" else "damaged: SQLite's own check fails")
     else:
         say("LOOK", "this kind of export has no end mark, so a cut-off file cannot be told from a whole one. Compare with --live")
+    if len(d.databases) > 1:
+        say("LOOK", f"more than one database in this file ({', '.join(sorted(d.databases)[:5])}). Tables with one name are counted together here")
     if d.bad_line:
         say("FAIL", f"line {d.bad_line} has another number of columns than its table")
     if not total:
@@ -442,7 +459,12 @@ def main(argv=None) -> int:
         hollow = [t for t in names if not d.rows[t] and (k := same(t, live)) and live[k]]
         if hollow and total:
             say("FAIL", f"tables with rows live and none in the file: {', '.join(hollow[:8])}")
-        if not gone and not hollow:
+        if unread:
+            say("LOOK", f"lines of the live counts that were not read, because the second cell is no whole number: {', '.join(unread[:8])}")
+        few = [t for t in names if d.rows[t] and (k := same(t, live)) and live[k] > 2 * d.rows[t]]
+        if few:
+            say("LOOK", f"tables with less than half of the live rows: {', '.join(few[:8])}. Rows are missing, or this copy is old")
+        if not gone and not hollow and not unread:
             say("ok", "every live table is in the file with rows")
     if d.newest[0]:
         t = dt.datetime.strptime(d.newest[0][:16], "%Y-%m-%d %H:%M")

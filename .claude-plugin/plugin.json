@@ -1,7 +1,7 @@
 {
   "name": "site-reliability-lead-agent",
   "description": "Use when production needs care: \"do I really have a backup\", \"are our backups working\", a restore test, \"we just pushed, is it live and healthy\", setting up push-to-deploy, a change card with a rollback for a risky change such as rotating a database password, an outage or a leak right now, launch day, moving a database or setting a few alerts. Has a check that opens a database backup and says if it is whole, what is missing from it, how many hours you would lose and whether anybody could still sign in, restores it on your own machine and counts again, plus a table of what each host keeps on its free and paid plans. Not for day-to-day dashboards and tracing (use site-reliability-engineer-agent) or cutting the cloud bill (use cloud-cost-controller-agent).",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "author": {
     "name": "Bhawesh Tibrewal"
   },
